@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Data Builder — Monthly Update Tool (Version 2)</title>
+<script src="vendor/tailwind.js"></script>
+<script src="data/unit_master.js"></script>
+<style>
+  body { background:#f1f5f9; }
+  textarea { font-family: ui-monospace, Consolas, monospace; font-size:12px; }
+  .tabbtn { padding:10px 18px; border-radius:10px 10px 0 0; font-weight:700; font-size:13px; border:1px solid #cbd5e1; border-bottom:none; background:#e2e8f0; color:#475569; }
+  .tabbtn.on { background:#fff; color:#1d4ed8; }
+  .fsel { border:1px solid #cbd5e1; border-radius:8px; padding:6px 8px; font-size:12px; background:#fff; }
+</style>
+</head>
+<body class="text-slate-900 antialiased">
+
+<header class="bg-slate-900 text-white">
+  <div class="max-w-6xl mx-auto px-6 py-4">
+    <h1 class="text-lg font-bold">📥 Data Builder — Monthly Update Tool <span class="text-xs font-normal text-slate-400">Version 2</span></h1>
+    <p class="text-xs text-slate-400">Turns your monthly ERP/Excel export into a dashboard data file. Works fully offline — nothing leaves this computer.</p>
+  </div>
+</header>
+
+<main class="max-w-6xl mx-auto px-6 py-6 space-y-4">
+
+  <!-- month identity -->
+  <section class="bg-white rounded-xl shadow-sm p-5">
+    <h2 class="font-bold text-sm mb-3">STEP 1 · Which month is this data for?</h2>
+    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <label class="block text-xs font-semibold text-slate-600">Month ID (YYYY-MM)
+        <input id="mId" type="month" class="mt-1 w-full fsel"></label>
+      <label class="block text-xs font-semibold text-slate-600">Display label
+        <input id="mLabel" type="text" placeholder="e.g. MAY-2026" class="mt-1 w-full fsel"></label>
+      <label class="block text-xs font-semibold text-slate-600">Total active SKUs on ledger <span class="font-normal">(optional)</span>
+        <input id="mSkus" type="number" placeholder="e.g. 3700" class="mt-1 w-full fsel"></label>
+    </div>
+  </section>
+
+  <!-- mode tabs -->
+  <div class="flex gap-1 pt-2">
+    <button id="tabA" class="tabbtn on">A · Transfer Data <span class="font-normal">(Version 1 format)</span></button>
+    <button id="tabB" class="tabbtn">B · Inventory Position &amp; Movement Data <span class="font-normal">(Version 2)</span></button>
+  </div>
+
+  <!-- ═══ MODE A — TRANSFER (v1, unchanged behaviour) ═══ -->
+  <section id="paneA" class="bg-white rounded-xl shadow-sm p-5 -mt-4 border border-slate-200 space-y-4">
+    <p class="text-sm text-slate-600">Outbound transfer lines from the source unit. Use exactly these headers, save as CSV, paste everything:</p>
+    <pre class="bg-slate-100 rounded-lg p-3 text-xs font-mono overflow-x-auto">StockID,ItemName,HSN,DestBranch,Qty,UCP
+STK400122,Inj. Meropenem 1g,30042039,9018PR,42,1685.50</pre>
+    <p class="text-[11px] text-slate-500">DestBranch may be a code (9018PR) or a unit name — the dashboard maps it through the Unit Master. Aggregate value and ABC tier are computed automatically.</p>
+    <textarea id="csvA" rows="9" class="w-full border border-slate-300 rounded-lg p-3" placeholder="Paste transfer CSV here, including the header row"></textarea>
+    <div class="flex items-center gap-3">
+      <button id="genA" class="bg-blue-700 hover:bg-blue-800 text-white font-bold text-sm px-6 py-2.5 rounded-lg">⚙ VALIDATE &amp; GENERATE</button>
+      <button id="sampleA" class="text-xs text-blue-700 underline">load a small sample</button>
+    </div>
+  </section>
+
+  <!-- ═══ MODE B — INVENTORY POSITION & MOVEMENT ═══ -->
+  <section id="paneB" class="bg-white rounded-xl shadow-sm p-5 -mt-4 border border-slate-200 space-y-4 hidden">
+    <div class="text-sm text-slate-600 space-y-2">
+      <p><b>Required minimum columns:</b> <code class="font-mono text-xs bg-slate-100 px-1 rounded">UnitName, StockID, ItemName, ClosingQty</code> and <code class="font-mono text-xs bg-slate-100 px-1 rounded">UCP or ClosingValue</code>.</p>
+      <p class="text-[11px] text-slate-500"><b>Recommended columns:</b> UnitCode, UnitType, HSN, Category, Barcode, PrimaryUOM, SecondaryUOM, ConversionFactor,
+        OpeningQty/Value, PurchaseQty/Value, TransferInQty/Value, TransferOutQty/Value, ConsumptionQty/Value, ReturnQty/Value,
+        ExpiryWriteoffQty/Value, AdjustmentQty/Value, ClosingValue, UCP, CriticalItemFlag, ReorderLevel, ExpiryDate, ReferenceNo.
+        Missing optional columns are fine — the dashboard shows “Not Available” and disables only the dependent analysis.</p>
+    </div>
+    <textarea id="csvB" rows="9" class="w-full border border-slate-300 rounded-lg p-3" placeholder="Paste inventory CSV here, including the header row"></textarea>
+    <div class="flex items-center gap-3 flex-wrap">
+      <button id="mapB" class="bg-slate-700 hover:bg-slate-800 text-white font-bold text-sm px-5 py-2.5 rounded-lg">1 · READ COLUMNS &amp; MAP</button>
+      <button id="sampleB" class="text-xs text-blue-700 underline">load a small sample</button>
+      <label class="text-xs font-semibold text-slate-600 ml-auto">Column Mapping Profile
+        <select id="profileSel" class="fsel ml-1"></select></label>
+      <input id="profileName" class="fsel w-40" placeholder="Save profile as… e.g. Krainium Export">
+      <button id="profileSave" class="fsel font-bold text-slate-600">💾 Save</button>
+    </div>
+
+    <!-- mapping grid -->
+    <div id="mapWrap" class="hidden">
+      <h3 class="font-bold text-sm mt-2 mb-1">STEP 2 · Confirm column mapping</h3>
+      <p class="text-[11px] text-slate-500 mb-2">Each dashboard field below is matched to a column of your file. Fix any that were auto-detected wrongly; set “— not present —” if your file doesn't have it.</p>
+      <div id="mapGrid" class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-2"></div>
+      <button id="genB" class="mt-4 bg-blue-700 hover:bg-blue-800 text-white font-bold text-sm px-6 py-2.5 rounded-lg">2 · VALIDATE, PREVIEW &amp; GENERATE</button>
+    </div>
+  </section>
+
+  <p id="msg" class="text-sm font-semibold"></p>
+
+  <!-- validation report -->
+  <section id="valSection" class="bg-white rounded-xl shadow-sm p-5 hidden">
+    <h2 class="font-bold text-sm mb-2">Validation Report</h2>
+    <div id="valList" class="space-y-1 text-xs"></div>
+  </section>
+
+  <!-- preview + totals -->
+  <section id="prevSection" class="bg-white rounded-xl shadow-sm p-5 hidden space-y-3">
+    <h2 class="font-bold text-sm">Preview &amp; Totals</h2>
+    <div id="totChips" class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-2"></div>
+    <div id="reconChip"></div>
+    <div class="overflow-x-auto"><div id="prevTable"></div></div>
+  </section>
+
+  <!-- output -->
+  <section id="outSection" class="bg-white rounded-xl shadow-sm p-5 hidden space-y-3">
+    <h2 class="font-bold text-sm">STEP 3 · Save &amp; register the month file</h2>
+    <div class="rounded-lg bg-amber-50 border border-amber-300 text-amber-800 text-xs px-4 py-3">
+      <b>Important:</b> because this dashboard is an offline double-click app, the browser <u>cannot</u> edit
+      <code class="font-mono">index.html</code> for you. After downloading, you must do two small manual steps:
+      <ol class="list-decimal ml-5 mt-1 space-y-0.5">
+        <li>Move the downloaded file into the app's <code class="font-mono">data/</code> folder.</li>
+        <li>Open <code class="font-mono">index.html</code> in Notepad and paste this line in the marked section near the top
+          (below the <code class="font-mono">data/months.js</code> line):</li>
+      </ol>
+      <div class="flex items-center gap-2 mt-2">
+        <code id="scriptLine" class="font-mono text-xs bg-white border border-amber-200 px-2 py-1 rounded"></code>
+        <button id="copyLine" class="fsel font-bold">📋 Copy line</button>
+      </div>
+    </div>
+    <div class="flex items-center gap-3">
+      <button id="btnDl" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm px-6 py-2.5 rounded-lg">⬇ DOWNLOAD MONTH FILE</button>
+      <button id="btnCopy" class="border border-slate-300 hover:bg-slate-50 font-semibold text-sm px-4 py-2.5 rounded-lg">Copy file contents</button>
+    </div>
+    <textarea id="jsOut" rows="7" class="w-full border border-slate-200 rounded-lg p-3 bg-slate-50" readonly></textarea>
+  </section>
+</main>
+
+<script>
+'use strict';
+const $id = s => document.getElementById(s);
+const num = v => { const n = parseFloat(String(v == null ? '' : v).replace(/[₹,\s]/g, '')); return isFinite(n) ? n : NaN; };
+const fmtINR = v => '₹' + new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 }).format(Math.round(v));
+let generated = null;
+
+/* ── CSV parser (handles quoted fields) ─────────────────────────── */
+function parseCSV(text) {
+  const rows = []; let row = [], field = '', inQ = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (inQ) {
+      if (c === '"' && text[i + 1] === '"') { field += '"'; i++; }
+      else if (c === '"') inQ = false; else field += c;
+    } else if (c === '"') inQ = true;
+    else if (c === ',') { row.push(field); field = ''; }
+    else if (c === '\n' || c === '\r') {
+      if (c === '\r' && text[i + 1] === '\n') i++;
+      row.push(field); field = '';
+      if (row.some(f => f.trim() !== '')) rows.push(row); row = [];
+    } else field += c;
+  }
+  row.push(field);
+  if (row.some(f => f.trim() !== '')) rows.push(row);
+  return rows;
+}
+function monthInfo() {
+  const mid = $id('mId').value.trim(), label = $id('mLabel').value.trim();
+  if (!/^\d{4}-\d{2}$/.test(mid)) return { err: '✖ Set the Month ID (YYYY-MM).' };
+  if (!label) return { err: '✖ Set a display label (e.g. MAY-2026).' };
+  return { mid, label };
+}
+function say(ok, text) {
+  const m = $id('msg');
+  m.className = 'text-sm font-semibold ' + (ok ? 'text-emerald-600' : 'text-red-600');
+  m.textContent = text;
+}
+function download(fname, content) {
+  const blob = new Blob([content], { type: 'text/javascript' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = fname; a.click();
+  URL.revokeObjectURL(a.href);
+}
+function showOutput(fname, js) {
+  generated = { fname, js };
+  $id('jsOut').value = js;
+  $id('scriptLine').textContent = '<script src="data/' + fname + '"><' + '/script>';
+  $id('outSection').classList.remove('hidden');
+  $id('outSection').scrollIntoView({ behavior: 'smooth' });
+}
+
+/* ── tabs ───────────────────────────────────────────────────────── */
+$id('tabA').onclick = () => { $id('tabA').classList.add('on'); $id('tabB').classList.remove('on'); $id('paneA').classList.remove('hidden'); $id('paneB').classList.add('hidden'); };
+$id('tabB').onclick = () => { $id('tabB').classList.add('on'); $id('tabA').classList.remove('on'); $id('paneB').classList.remove('hidden'); $id('paneA').classList.add('hidden'); };
+
+/* ════════════════════════════════════════════════════════════════
+   MODE A — TRANSFER CSV (Version 1 format, unchanged output)
+════════════════════════════════════════════════════════════════ */
+$id('sampleA').onclick = () => {
+  $id('csvA').value = 'StockID,ItemName,HSN,DestBranch,Qty,UCP\nSTK400122,Inj. Meropenem 1g,30042039,9018PR,42,1685.50\nSTK400129,"Tab. Pantoprazole 40mg (15s)",30049011,1012PR,900,55.00\nSTK400136,Inj. Human Albumin 20% 100ml,30021290,7737PR,18,4120.00';
+  const d = new Date(); $id('mId').value = d.toISOString().slice(0, 7);
+  $id('mLabel').value = d.toLocaleString('en-IN', { month: 'short' }).toUpperCase() + '-' + d.getFullYear();
+};
+$id('genA').onclick = () => {
+  const mi = monthInfo(); if (mi.err) return say(false, mi.err);
+  const grid = parseCSV($id('csvA').value.trim());
+  if (grid.length < 2) return say(false, '✖ Paste the CSV including its header row.');
+  const hdr = grid[0].map(h => h.trim().toLowerCase().replace(/[^a-z]/g, ''));
+  const ix = { stockId: hdr.indexOf('stockid'), itemName: hdr.indexOf('itemname'), hsn: hdr.indexOf('hsn'),
+               dest: hdr.indexOf('destbranch'), qty: hdr.indexOf('qty'), ucp: hdr.indexOf('ucp') };
+  const missing = Object.keys(ix).filter(k => ix[k] === -1);
+  if (missing.length) return say(false, '✖ Missing column(s): ' + missing.join(', ') + '. Headers must be: StockID,ItemName,HSN,DestBranch,Qty,UCP');
+  const rows = [], bad = [];
+  grid.slice(1).forEach((r, n) => {
+    const qty = num(r[ix.qty]), ucp = num(r[ix.ucp]);
+    if (!r[ix.stockId] || !isFinite(qty) || !isFinite(ucp)) { bad.push(n + 2); return; }
+    rows.push({ stockId: String(r[ix.stockId]).trim(), itemName: String(r[ix.itemName]).trim(),
+      hsn: String(r[ix.hsn]).trim(), dest: String(r[ix.dest]).trim(), qty, ucp });
+  });
+  if (!rows.length) return say(false, '✖ No valid data rows found.');
+  const total = rows.reduce((s, r) => s + r.qty * r.ucp, 0);
+  const skus = $id('mSkus').value ? +$id('mSkus').value : null;
+  const fname = 'month_' + mi.mid + '_transfers.js';
+  const js = '/* Generated by data_builder.html (Mode A · Transfers) on ' + new Date().toISOString().slice(0, 10) + ' — ' + rows.length + ' rows */\n' +
+    'window.PHARMA_MONTHS = window.PHARMA_MONTHS || [];\n' +
+    'window.PHARMA_MONTHS.push({\n  id: \'' + mi.mid + '\',\n  label: \'' + mi.label.replace(/'/g, "\\'") + '\',' +
+    (skus ? '\n  skuMaster: ' + skus + ',' : '') + '\n  rows: ' + JSON.stringify(rows) + '\n});\n';
+  $id('valSection').classList.add('hidden'); $id('prevSection').classList.add('hidden');
+  say(true, '✔ ' + rows.length + ' transfer lines parsed · total value ' + fmtINR(total) +
+    (bad.length ? ' · ' + bad.length + ' row(s) skipped (lines ' + bad.slice(0, 8).join(', ') + ')' : ''));
+  showOutput(fname, js);
+};
+
+/* ════════════════════════════════════════════════════════════════
+   MODE B — INVENTORY POSITION & MOVEMENT CSV
+════════════════════════════════════════════════════════════════ */
+/* target fields: [key, label, required, synonyms…] */
+const FIELDS = [
+  ['unitName','Unit Name*',1,'unitname','unit','location','pharmacy','branch','branchname','store','storename'],
+  ['unitCode','Unit Code',0,'unitcode','locationcode','storecode','branchcode'],
+  ['unitType','Unit Type',0,'unittype'],
+  ['stockId','Stock ID*',1,'stockid','itemcode','materialcode','itemid','productcode','code'],
+  ['itemName','Item Name*',1,'itemname','item','medicinename','productname','description','materialname'],
+  ['hsn','HSN',0,'hsn','hsncode','hsnsac'],
+  ['category','Category',0,'category','itemcategory','group','itemgroup','therapeuticclass'],
+  ['barcode','Barcode',0,'barcode','ean','upc'],
+  ['primaryUom','Primary UOM',0,'primaryuom','uom','baseuom','packuom'],
+  ['secondaryUom','Secondary UOM',0,'secondaryuom','altuom','subuom','looseuom'],
+  ['conversionFactor','Conversion Factor',0,'conversionfactor','conversion','packsize','conv'],
+  ['openingQty','Opening Qty',0,'openingqty','openqty','openingquantity','opqty','openingstock'],
+  ['openingValue','Opening Value',0,'openingvalue','openvalue','openingamt','opvalue'],
+  ['purchaseQty','Purchase Qty',0,'purchaseqty','grnqty','inwardqty','receiptqty','purchasequantity'],
+  ['purchaseValue','Purchase Value',0,'purchasevalue','grnvalue','inwardvalue','receiptvalue'],
+  ['transferInQty','Transfer In Qty',0,'transferinqty','tinqty','receivedqty','stockinqty'],
+  ['transferInValue','Transfer In Value',0,'transferinvalue','tinvalue','receivedvalue'],
+  ['transferOutQty','Transfer Out Qty',0,'transferoutqty','toutqty','issuedtounitqty','stockoutqty'],
+  ['transferOutValue','Transfer Out Value',0,'transferoutvalue','toutvalue'],
+  ['consumptionQty','Consumption Qty',0,'consumptionqty','consqty','salesqty','issueqty','issuedqty','usageqty'],
+  ['consumptionValue','Consumption Value',0,'consumptionvalue','consvalue','salesvalue','issuevalue'],
+  ['returnQty','Return Qty',0,'returnqty','salesreturnqty'],
+  ['returnValue','Return Value',0,'returnvalue'],
+  ['expiryWriteoffQty','Expiry/W-off Qty',0,'expirywriteoffqty','expiryqty','writeoffqty','damageqty'],
+  ['expiryWriteoffValue','Expiry/W-off Value',0,'expirywriteoffvalue','expiryvalue','writeoffvalue'],
+  ['adjustmentQty','Adjustment Qty',0,'adjustmentqty','adjqty'],
+  ['adjustmentValue','Adjustment Value',0,'adjustmentvalue','adjvalue'],
+  ['closingQty','Closing Qty*',1,'closingqty','closeqty','closingquantity','clqty','closingstock','stockqty','currentstock'],
+  ['closingValue','Closing Value',0,'closingvalue','closevalue','closingamt','stockvalue','currentvalue'],
+  ['ucp','UCP (unit cost)',0,'ucp','unitcost','rate','unitprice','costprice','avgcost','mrp'],
+  ['criticalItemFlag','Critical Item Flag',0,'criticalitemflag','critical','iscritical','vital','ved'],
+  ['reorderLevel','Reorder Level',0,'reorderlevel','rol','minstock','minimumstock','reorderqty'],
+  ['expiryDate','Expiry Date',0,'expirydate','expdate','expiry'],
+  ['referenceNo','Reference No',0,'referenceno','refno','reference','docno','grnno']
+];
+const NEG_OK = ['adjustmentQty','adjustmentValue','returnQty','returnValue'];
+let csvGrid = null, csvHeaders = [];
+
+function normHdr(h) { return String(h).trim().toLowerCase().replace(/[^a-z0-9]/g, ''); }
+
+/* mapping profiles (localStorage only — stays on this computer) */
+function profiles() { try { return JSON.parse(localStorage.getItem('pharmaMapProfiles') || '{}'); } catch (e) { return {}; } }
+function refreshProfileSel() {
+  const p = profiles();
+  $id('profileSel').innerHTML = '<option value="">Standard Inventory Template (auto-detect)</option>' +
+    Object.keys(p).map(k => '<option>' + k + '</option>').join('');
+}
+$id('profileSave').onclick = () => {
+  const name = $id('profileName').value.trim();
+  if (!name) return say(false, '✖ Type a profile name first (e.g. Krainium Export).');
+  if (!csvHeaders.length) return say(false, '✖ Read columns first.');
+  const map = {}; FIELDS.forEach(f => { map[f[0]] = $id('map_' + f[0]).value; });
+  const p = profiles(); p[name] = map;
+  localStorage.setItem('pharmaMapProfiles', JSON.stringify(p));
+  refreshProfileSel(); $id('profileSel').value = name;
+  say(true, '✔ Mapping profile “' + name + '” saved on this computer.');
+};
+$id('profileSel').onchange = () => { if (csvHeaders.length) buildMappingGrid(); };
+
+function autoMap(field) {
+  const syns = field.slice(3);
+  for (const h of csvHeaders) { if (normHdr(h) === normHdr(field[0])) return h; }
+  for (const h of csvHeaders) { if (syns.includes(normHdr(h))) return h; }
+  return '';
+}
+function buildMappingGrid() {
+  const prof = profiles()[$id('profileSel').value] || null;
+  $id('mapGrid').innerHTML = FIELDS.map(f => {
+    const pick = prof ? (prof[f[0]] || '') : autoMap(f);
+    return '<label class="block text-[10px] font-bold uppercase text-slate-500">' + f[1] +
+      '<select id="map_' + f[0] + '" class="fsel w-full mt-0.5 font-normal normal-case">' +
+      '<option value="">— not present —</option>' +
+      csvHeaders.map(h => '<option' + (h === pick ? ' selected' : '') + '>' + h + '</option>').join('') +
+      '</select></label>';
+  }).join('');
+  $id('mapWrap').classList.remove('hidden');
+}
+$id('mapB').onclick = () => {
+  csvGrid = parseCSV($id('csvB').value.trim());
+  if (csvGrid.length < 2) return say(false, '✖ Paste the CSV including its header row.');
+  csvHeaders = csvGrid[0].map(h => h.trim());
+  buildMappingGrid();
+  say(true, '✔ ' + csvHeaders.length + ' columns and ' + (csvGrid.length - 1) + ' data rows detected. Confirm the mapping below.');
+};
+
+$id('sampleB').onclick = () => {
+  $id('csvB').value =
+'UnitName,StockID,ItemName,HSN,Category,PrimaryUOM,SecondaryUOM,ConversionFactor,OpeningQty,PurchaseQty,TransferInQty,TransferOutQty,ConsumptionQty,ClosingQty,UCP,CriticalItemFlag,ReorderLevel\n' +
+'Central Pharmacy,MED001,Inj. Meropenem 1g,30042039,Antibiotics,Box,Vial,10,100,150,0,110,5,135,1685,Yes,60\n' +
+'Old Block Pharmacy,MED001,Inj. Meropenem 1g,30042039,Antibiotics,Box,Vial,10,20,0,40,0,35,25,1685,Yes,20\n' +
+'Retail Pharmacy,MED005,"Tab. Pantoprazole 40mg (15s)",30049011,Gastro,Box,Strip,10,300,0,500,0,650,150,55,No,400\n' +
+'Chetpet Branch,MED007,Syringe 10ml Luer Lock,90183100,Consumables,Box,Piece,100,900,0,1200,0,1800,300,6.2,No,2000';
+  const d = new Date(); $id('mId').value = d.toISOString().slice(0, 7);
+  $id('mLabel').value = d.toLocaleString('en-IN', { month: 'short' }).toUpperCase() + '-' + d.getFullYear();
+};
+
+$id('genB').onclick = () => {
+  const mi = monthInfo(); if (mi.err) return say(false, mi.err);
+  if (!csvGrid) return say(false, '✖ Read columns first.');
+  const map = {}; FIELDS.forEach(f => { map[f[0]] = $id('map_' + f[0]).value; });
+  const col = {}; csvHeaders.forEach((h, i) => { col[h] = i; });
+  const get = (row, k) => map[k] ? String(row[col[map[k]]] == null ? '' : row[col[map[k]]]).trim() : '';
+
+  /* required-column check */
+  const errors = [], warns = [];
+  ['unitName','stockId','itemName','closingQty'].forEach(k => {
+    if (!map[k]) errors.push('Required field not mapped: ' + FIELDS.find(f => f[0] === k)[1].replace('*',''));
+  });
+  if (!map.ucp && !map.closingValue) errors.push('Map either UCP or Closing Value (needed to compute inventory value).');
+
+  const QF = ['openingQty','purchaseQty','transferInQty','transferOutQty','consumptionQty','returnQty','expiryWriteoffQty','adjustmentQty','closingQty'];
+  const VF = ['openingValue','purchaseValue','transferInValue','transferOutValue','consumptionValue','returnValue','expiryWriteoffValue','adjustmentValue','closingValue'];
+
+  const records = [], dupes = {}, nameBySid = {}, unmapped = new Set();
+  let badNum = 0, negFlags = 0, zeroUcp = 0, blankKey = 0, formulaVar = 0;
+
+  /* unit-master lookup for mapping check */
+  const umIndex = {};
+  ((window.PHARMA_UNIT_MASTER || {}).units || []).forEach(u => {
+    umIndex[normHdr(u.code)] = 1; umIndex[normHdr(u.name)] = 1;
+    (u.aliases || []).forEach(a => { umIndex[normHdr(a)] = 1; });
+  });
+
+  if (!errors.length) csvGrid.slice(1).forEach((row, n) => {
+    const line = n + 2;
+    const r = { unitName: get(row, 'unitName'), unitCode: get(row, 'unitCode') || undefined,
+      stockId: get(row, 'stockId'), itemName: get(row, 'itemName') };
+    if (!r.stockId || !r.unitName) { blankKey++; return; }
+
+    ['unitType','hsn','category','barcode','primaryUom','secondaryUom','expiryDate','referenceNo'].forEach(k => {
+      const v = get(row, k); if (v) r[k] = v;
+    });
+    const cf = get(row, 'conversionFactor'); if (cf) r.conversionFactor = num(cf);
+    const crit = get(row, 'criticalItemFlag'); if (crit !== '') r.criticalItemFlag = ['yes','y','true','1','critical','v'].includes(crit.toLowerCase());
+    const rol = get(row, 'reorderLevel'); if (rol !== '') r.reorderLevel = num(rol);
+    const ucpS = get(row, 'ucp'); if (ucpS !== '') r.ucp = num(ucpS);
+
+    let rowBad = false;
+    QF.concat(VF).forEach(k => {
+      const v = get(row, k);
+      if (v === '') return;
+      const nv = num(v);
+      if (!isFinite(nv)) { badNum++; rowBad = true; return; }
+      if (nv < 0 && !NEG_OK.includes(k)) negFlags++;
+      r[k] = nv;
+    });
+    if (rowBad) warns.push('Line ' + line + ': non-numeric value ignored.');
+    if (r.ucp !== undefined && (!isFinite(r.ucp) || r.ucp <= 0) && r.closingValue === undefined) zeroUcp++;
+
+    const key = normHdr(r.unitCode || r.unitName) + '|' + r.stockId.toLowerCase();
+    if (dupes[key]) dupes[key].push(line); else dupes[key] = [line];
+    if (nameBySid[r.stockId] && nameBySid[r.stockId] !== r.itemName.toLowerCase())
+      warns.push('Stock ID ' + r.stockId + ' appears with different item names (“' + nameBySid[r.stockId] + '” vs “' + r.itemName.toLowerCase() + '”).');
+    nameBySid[r.stockId] = r.itemName.toLowerCase();
+    if (!umIndex[normHdr(r.unitCode || r.unitName)]) unmapped.add(r.unitName);
+
+    /* movement-formula check (only when opening & closing present) */
+    if (r.openingQty !== undefined && r.closingQty !== undefined) {
+      const exp = (r.openingQty||0)+(r.purchaseQty||0)+(r.transferInQty||0)-(r.transferOutQty||0)
+        -(r.consumptionQty||0)+(r.returnQty||0)-(r.expiryWriteoffQty||0)+(r.adjustmentQty||0);
+      if (Math.abs(exp - r.closingQty) > 0.01) formulaVar++;
+    }
+    records.push(r);
+  });
+
+  const dupList = Object.entries(dupes).filter(([, lines]) => lines.length > 1);
+  if (!records.length && !errors.length) errors.push('No valid data rows found.');
+
+  /* validation report */
+  const items = [];
+  errors.forEach(e => items.push(['✖', 'text-red-700', e]));
+  if (blankKey) items.push(['⚠', 'text-amber-700', blankKey + ' row(s) skipped — blank Stock ID or Unit Name.']);
+  if (badNum) items.push(['⚠', 'text-amber-700', badNum + ' non-numeric value(s) ignored.']);
+  if (negFlags) items.push(['⚠', 'text-amber-700', negFlags + ' negative quantity/value flag(s) outside Return/Adjustment columns — verify they are intentional.']);
+  if (zeroUcp) items.push(['⚠', 'text-amber-700', zeroUcp + ' row(s) have UCP ≤ 0 and no Closing Value — inventory value cannot be computed for them.']);
+  if (dupList.length) items.push(['⚠', 'text-amber-700', dupList.length + ' duplicate Unit + Stock ID combination(s), e.g. lines ' + dupList.slice(0, 3).map(d => d[1].join('/')).join(', ') + '. Both rows will be loaded — merge them in Excel if unintended.']);
+  if (unmapped.size) items.push(['ℹ', 'text-blue-700', 'Units not in the Unit Master (will show as “Unmapped Unit — Needs Configuration”): ' + [...unmapped].join(', ') + '. Add them as aliases or new units in data/unit_master.js.']);
+  if (formulaVar) items.push(['ℹ', 'text-blue-700', formulaVar + ' row(s) where Closing ≠ Opening + Inward − Outward. They will appear in the dashboard\'s Data Quality module.']);
+  warns.slice(0, 10).forEach(w => items.push(['⚠', 'text-amber-700', w]));
+  if (!items.length) items.push(['✔', 'text-emerald-700', 'All checks passed.']);
+  $id('valList').innerHTML = items.map(i => '<p class="' + i[1] + '"><b>' + i[0] + '</b> ' + i[2] + '</p>').join('');
+  $id('valSection').classList.remove('hidden');
+  if (errors.length) { $id('prevSection').classList.add('hidden'); $id('outSection').classList.add('hidden'); return say(false, '✖ Fix the errors above, then generate again.'); }
+
+  /* totals + reconciliation summary */
+  const val = (r, vf, qf) => r[vf] !== undefined ? r[vf] : (r[qf] !== undefined && r.ucp ? r[qf] * r.ucp : 0);
+  const tot = k2 => records.reduce((s, r) => s + val(r, k2[0], k2[1]), 0);
+  const opening = tot(['openingValue','openingQty']), purchase = tot(['purchaseValue','purchaseQty']),
+        tin = tot(['transferInValue','transferInQty']), tout = tot(['transferOutValue','transferOutQty']),
+        cons = tot(['consumptionValue','consumptionQty']), closing = tot(['closingValue','closingQty']);
+  const expected = opening + purchase + tin - tout - cons
+    + tot(['returnValue','returnQty']) - tot(['expiryWriteoffValue','expiryWriteoffQty']) + tot(['adjustmentValue','adjustmentQty']);
+  $id('totChips').innerHTML = [
+    ['Rows', records.length + ' lines'], ['Units', new Set(records.map(r => r.unitName)).size],
+    ['Opening Value', fmtINR(opening)], ['Inward (Purch + T-In)', fmtINR(purchase + tin)],
+    ['Outward (Cons + T-Out)', fmtINR(cons + tout)], ['Closing Value', fmtINR(closing)]
+  ].map(c => '<div class="rounded-lg bg-slate-50 border border-slate-200 px-3 py-2 text-center"><p class="text-[9px] font-bold uppercase text-slate-500">' + c[0] + '</p><p class="text-sm font-extrabold">' + c[1] + '</p></div>').join('');
+  const varV = expected - closing;
+  $id('reconChip').innerHTML = '<div class="rounded-lg px-4 py-2.5 text-xs font-semibold border ' +
+    (Math.abs(varV) <= 100 ? 'bg-emerald-50 border-emerald-300 text-emerald-800">✔ Reconciliation: expected closing ' + fmtINR(expected) + ' matches reported closing ' + fmtINR(closing) + '.'
+      : 'bg-amber-50 border-amber-300 text-amber-800">⚠ Reconciliation: expected closing ' + fmtINR(expected) + ' vs reported ' + fmtINR(closing) + ' — variance ' + fmtINR(varV) + '. The dashboard\'s Data Quality module will show the affected items.') + '</div>';
+
+  /* preview (first 10 rows) */
+  const pCols = ['unitName','stockId','itemName','openingQty','purchaseQty','transferInQty','transferOutQty','consumptionQty','closingQty','ucp'];
+  $id('prevTable').innerHTML = '<table class="w-full text-[11px]"><thead><tr class="bg-slate-900 text-slate-200">' +
+    pCols.map(c => '<th class="p-2 text-left">' + c + '</th>').join('') + '</tr></thead><tbody>' +
+    records.slice(0, 10).map(r => '<tr class="border-b border-slate-100">' +
+      pCols.map(c => '<td class="p-2">' + (r[c] !== undefined ? r[c] : '—') + '</td>').join('') + '</tr>').join('') +
+    '</tbody></table><p class="text-[10px] text-slate-400 mt-1">Showing first 10 of ' + records.length + ' rows. ABC tiers, stock status and movement status are computed automatically by the dashboard.</p>';
+  $id('prevSection').classList.remove('hidden');
+
+  /* generate file */
+  const fname = 'month_' + mi.mid + '.js';
+  const js = '/* Generated by data_builder.html (Mode B · Inventory Position & Movement) on ' + new Date().toISOString().slice(0, 10) + ' — ' + records.length + ' records */\n' +
+    'window.PHARMACY_MONTH_DATA = window.PHARMACY_MONTH_DATA || {};\n' +
+    'window.PHARMACY_MONTH_DATA["' + mi.mid + '"] = {\n' +
+    '  monthId: "' + mi.mid + '",\n  monthLabel: "' + mi.label.replace(/"/g, '\\"') + '",\n' +
+    '  inventoryRecords: ' + JSON.stringify(records) + '\n};\n';
+  say(true, '✔ Month file generated — review the validation report and totals above, then download.');
+  showOutput(fname, js);
+};
+
+/* ── output buttons ─────────────────────────────────────────────── */
+$id('btnDl').onclick = () => { if (generated) download(generated.fname, generated.js); };
+$id('btnCopy').onclick = async () => { if (generated) { await navigator.clipboard.writeText(generated.js); say(true, '✔ File contents copied.'); } };
+$id('copyLine').onclick = async () => { await navigator.clipboard.writeText($id('scriptLine').textContent); say(true, '✔ Script line copied — paste it into index.html in the marked section.'); };
+
+refreshProfileSel();
+</script>
+</body>
+</html>
